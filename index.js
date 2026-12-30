@@ -2,6 +2,7 @@ const express = require("express");
 const cors = require("cors");
 const { connectToMongoDB, getDb, safeMessage } = require("./config/db");
 const { verifyJwt } = require("./middlewares/verifyJwt");
+const bookRoutes = require("./routes/bookRoutes");
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -32,6 +33,7 @@ app.use(cors({
     allowedHeaders: ["Content-Type", "Authorization"],
 }));
 app.use(express.json());
+app.use("/books", bookRoutes);
 
 // Root route
 app.get("/", (req, res) => {
