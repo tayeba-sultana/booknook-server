@@ -1,12 +1,36 @@
 const express = require("express");
 const cors = require("cors");
 const { connectToMongoDB, getDb, safeMessage } = require("./config/db");
+const { verifyJwt } = require("./middlewares/verifyJwt");
 
 const app = express();
 const port = process.env.PORT || 5000;
 
+// Intended frontend origins: BETTER_AUTH_URL (dev or production) plus local dev origin
+const allowedOrigins = new Set();
+if (process.env.NODE_ENV !== "production") {
+    allowedOrigins.add("http://localhost:3000");
+}
+if (process.env.BETTER_AUTH_URL) {
+    try {
+        allowedOrigins.add(new URL(process.env.BETTER_AUTH_URL).origin);
+    } catch {
+        // Invalid BETTER_AUTH_URL is reported clearly by the JWT configuration check.
+    }
+}
+
 // Middleware
-app.use(cors());
+app.use(cors({
+    origin(origin, callback) {
+        // Requests without an Origin header (curl, health checks, same-server calls) are allowed
+        if (!origin || allowedOrigins.has(origin)) {
+            return callback(null, true);
+        }
+        return callback(null, false);
+    },
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+}));
 app.use(express.json());
 
 // Root route
@@ -23,6 +47,15 @@ app.get("/health", async (req, res) => {
         console.error("MongoDB ping failed:", safeMessage(error));
         res.status(503).json({ status: "error", database: "disconnected" });
     }
+});
+
+// Protected route: returns only the authenticated user's verified identity
+app.get("/auth/me", verifyJwt, (req, res) => {
+    res.json({
+        id: req.user.id,
+        name: req.user.name,
+        email: req.user.email,
+    });
 });
 
 // Start the server only after the database connection succeeds
