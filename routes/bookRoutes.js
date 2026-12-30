@@ -1,6 +1,6 @@
 const express = require("express");
 const { verifyJwt } = require("../middlewares/verifyJwt");
-const { getBooks, getBookById } = require("../controllers/bookController");
+const { getBooks, getBookById, createBook } = require("../controllers/bookController");
 
 const router = express.Router();
 
@@ -12,6 +12,7 @@ function authenticateIfMine(req, res, next) {
 }
 
 router.get("/", authenticateIfMine, getBooks);
+router.post("/", verifyJwt, createBook);
 router.get("/:id", verifyJwt, getBookById);
 
 module.exports = router;

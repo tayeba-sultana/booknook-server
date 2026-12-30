@@ -1,6 +1,7 @@
 const { ObjectId } = require("mongodb");
 const { getDb } = require("../config/db");
 const { isValidCategory } = require("../constants/bookCategories");
+const { validateBookCreate } = require("../utils/bookValidation");
 
 const allowedQueries = ["limit", "category", "search", "mine"];
 
@@ -94,4 +95,30 @@ async function getBookById(req, res) {
     }
 }
 
-module.exports = { getBooks, getBookById };
+async function createBook(req, res) {
+    const { isValid, errors, data } = validateBookCreate(req.body);
+    if (!isValid) {
+        return res.status(400).json({ message: "Invalid book data", errors });
+    }
+
+    const { id, name, email } = req.user;
+    const now = new Date();
+    const book = {
+        ...data,
+        addedBy: { userId: id, name, email },
+        createdAt: now,
+        updatedAt: now,
+    };
+
+    try {
+        const { insertedId } = await getDb().collection("books").insertOne(book);
+        return res.status(201).json({
+            message: "Book created successfully",
+            book: { ...book, _id: insertedId, addedBy: { name, email } },
+        });
+    } catch {
+        return res.status(500).json({ message: "Unable to create book" });
+    }
+}
+
+module.exports = { getBooks, getBookById, createBook };
