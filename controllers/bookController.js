@@ -1,7 +1,7 @@
 const { ObjectId } = require("mongodb");
 const { getDb } = require("../config/db");
 const { isValidCategory } = require("../constants/bookCategories");
-const { validateBookCreate } = require("../utils/bookValidation");
+const { validateBookCreate, validateBookUpdate } = require("../utils/bookValidation");
 
 const allowedQueries = ["limit", "category", "search", "mine"];
 
@@ -121,4 +121,83 @@ async function createBook(req, res) {
     }
 }
 
-module.exports = { getBooks, getBookById, createBook };
+async function requireBookOwner(req, res, next) {
+    if (!ObjectId.isValid(req.params.id)) {
+        return res.status(400).json({ message: "Invalid book ID" });
+    }
+    try {
+        const book = await getDb().collection("books").findOne(
+            { _id: new ObjectId(req.params.id) },
+            { projection: { "addedBy.userId": 1, totalCopies: 1, availableCopies: 1 } }
+        );
+        if (!book) {
+            return res.status(404).json({ message: "Book not found" });
+        }
+        if (book.addedBy?.userId !== req.user.id) {
+            return res.status(403).json({ message: "Only the book owner can do that" });
+        }
+        req.ownedBook = book;
+        return next();
+    } catch {
+        return res.status(500).json({ message: "Unable to check book ownership" });
+    }
+}
+
+async function updateBook(req, res) {
+    const { isValid, errors, data } = validateBookUpdate(req.body);
+    if (!isValid) {
+        return res.status(400).json({ message: "Invalid book data", errors });
+    }
+
+    const { _id, totalCopies, availableCopies } = req.ownedBook;
+    const filter = { _id, "addedBy.userId": req.user.id };
+    if (data.totalCopies !== undefined) {
+        const borrowed = totalCopies - availableCopies;
+        if (data.totalCopies < borrowed) {
+            return res.status(409).json({ message: "Total copies cannot be less than borrowed copies" });
+        }
+        // Only apply this calculation if no borrow, return or stock edit changed either count.
+        filter.totalCopies = totalCopies;
+        filter.availableCopies = availableCopies;
+        data.availableCopies = data.totalCopies - borrowed;
+    }
+
+    try {
+        const book = await getDb().collection("books").findOneAndUpdate(
+            filter,
+            { $set: { ...data, updatedAt: new Date() } },
+            { returnDocument: "after", projection: { ...listProjection, "addedBy.email": 1 } }
+        );
+        if (!book) {
+            return res.status(409).json({ message: "Book changed. Refresh and retry" });
+        }
+        return res.json({ message: "Book updated successfully", book });
+    } catch {
+        return res.status(500).json({ message: "Unable to update book" });
+    }
+}
+
+async function deleteBook(req, res) {
+    const { _id } = req.ownedBook;
+    try {
+        const db = getDb();
+        const active = await db.collection("borrows").findOne({ bookId: _id }, { projection: { _id: 1 } });
+        if (active) {
+            return res.status(409).json({ message: "Return all copies before deleting this book" });
+        }
+        // A borrow committed after the lookup also changes stock, blocking this delete.
+        const result = await db.collection("books").deleteOne({
+            _id,
+            "addedBy.userId": req.user.id,
+            $expr: { $eq: ["$availableCopies", "$totalCopies"] },
+        });
+        if (!result.deletedCount) {
+            return res.status(409).json({ message: "Book changed or has outstanding copies" });
+        }
+        return res.json({ message: "Book deleted successfully" });
+    } catch {
+        return res.status(500).json({ message: "Unable to delete book" });
+    }
+}
+
+module.exports = { getBooks, getBookById, createBook, requireBookOwner, updateBook, deleteBook };

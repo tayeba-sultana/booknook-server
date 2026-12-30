@@ -35,7 +35,7 @@ app.use(cors({
 app.use(express.json());
 // Malformed JSON fails before the request reaches the book controller.
 app.use("/books", (error, req, res, next) => {
-    if (req.method === "POST" && error.type === "entity.parse.failed") {
+    if (error.type === "entity.parse.failed") {
         return res.status(400).json({ message: "Invalid JSON request body" });
     }
     next(error);
