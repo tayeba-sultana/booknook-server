@@ -1,119 +1,70 @@
-# BookNook Backend
+# BookNook — Backend API
 
-BookNook is a REST API for a shared book catalog. Visitors can search the catalog and check availability. Signed-in users can add books, manage their own listings, borrow available copies, and track their active loans.
+[Live Website](https://booknook-client-nine-lilac.vercel.app) · [Live Backend](https://booknook-server-3vqy.onrender.com/) · [API Endpoints](#api-endpoints)
 
-[Live website](https://booknook-client-nine-lilac.vercel.app) · [Live backend](https://booknook-server-3vqy.onrender.com/) · [Client repository](https://github.com/tayeba-sultana/booknook-client)
+## Project Overview
 
-## Technology stack
+BookNook’s RESTful API powers the shared catalog and borrowing system for the BookNook library platform. Visitors can search for books and check availability. Signed-in members can contribute books, manage their listings, and track active loans and due dates.
 
-| Component | Technology |
-| --- | --- |
-| Runtime and API | Node.js, CommonJS, Express 5 |
-| Database | MongoDB with the official Node.js driver |
-| Authentication | Better Auth JWTs verified with `jose` |
-| Configuration and development | `dotenv`, `cors`, `nodemon` |
+## Key Features
 
-## Run locally
+- **Catalog management** — Create, view, update, and delete books. Only the member who added a book can edit or remove it.
+- **Search and filtering** — Search titles and authors without regard to case, filter by category, or view your own listings.
+- **Borrowing and returns** — Borrow one copy per book at a time, view active loans, and return copies. The server sets each due date **seven days after checkout**.
+- **Inventory management** — Track total and available copies. MongoDB transactions keep stock and loan records in sync.
+- **JWT authentication** — JOSE verifies bearer tokens and supplies the identity used for ownership checks.
+- **Server-side validation** — The API checks book fields, IDs, and query parameters. JSON errors distinguish invalid input, denied access, missing records, and inventory conflicts.
 
-Use Node.js **22.24.0 or later** with npm, as required by the locked MongoDB driver. For borrowing and returns, use a transaction-capable MongoDB deployment such as an Atlas cluster or a local replica set. Protected routes also require a running Better Auth service that issues compatible JWTs.
+## Technology Stack
 
-1. From the backend repository root, install the locked dependencies.
+![Node.js](https://img.shields.io/badge/Node.js-317832?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![Express.js](https://img.shields.io/badge/Express.js-222222?style=for-the-badge&logo=express&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB-00684A?style=for-the-badge&logo=mongodb&logoColor=white)
+![JWT](https://img.shields.io/badge/JWT-151525?style=for-the-badge&logo=jsonwebtokens&logoColor=white)
+![JOSE](https://img.shields.io/badge/JOSE-6842BA?style=for-the-badge)
+![Render](https://img.shields.io/badge/Render-4338CA?style=for-the-badge&logo=render&logoColor=white)
 
-   ```sh
-   npm ci
-   ```
+Node.js and Express.js handle HTTP requests. The official MongoDB driver manages queries, indexes, and transactions. The `jose` library verifies JWTs issued by Better Auth. Render hosts the live API.
 
-2. Create a local `.env` file beside `index.js`. Supply the variables below and keep credentials out of version control.
+## API Endpoints
 
-   | Variable | Required for | Purpose |
-   | --- | --- | --- |
-   | `MONGODB_URI` | Startup | MongoDB connection string |
-   | `BETTER_AUTH_URL` | Protected routes | Better Auth base URL used for the issuer, signing key lookup, and allowed browser origin |
-   | `JWT_AUDIENCE` | Protected routes | Expected token audience |
-   | `DB_NAME` | Optional | Overrides the default database name |
-   | `PORT` | Optional | Overrides the HTTP listening port |
-   | `NODE_ENV` | Optional | Controls development DNS and CORS behavior. Set this in the process environment for the DNS check, which runs before dotenv loads. |
+**Base URL** · [https://booknook-server-3vqy.onrender.com/](https://booknook-server-3vqy.onrender.com/)
 
-3. Start the development server with automatic restarts.
+| Method | Endpoint | Authentication | Purpose |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/books` | Public unless `mine=true` | List matching books, newest first. |
+| `GET` | `/books/:id` | JWT | Retrieve book details and contributor information. |
+| `POST` | `/books` | JWT | Add a book and set its initial stock. |
+| `PATCH` | `/books/:id` | JWT · Owner | Update details or the total copy count. |
+| `DELETE` | `/books/:id` | JWT · Owner | Remove a book once all copies are back. |
+| `POST` | `/borrows` | JWT | Borrow a copy using `bookId` in the JSON body. |
+| `GET` | `/borrows` | JWT | List the member’s active loans, newest first. |
+| `DELETE` | `/borrows/:id` | JWT · Borrower | Return a copy using the **borrow record ID**. |
 
-   ```sh
-   npm run dev
-   ```
+Combine filters in a request such as `GET /books?search=austen&category=Fiction&limit=10`. Add `mine=true` with a valid JWT to restrict results to your own listings.
 
-   For a regular start, run `npm start`. The server connects to MongoDB and creates the unique borrowing index before accepting requests. Startup fails if either step fails.
+## Database Architecture
 
-4. Open [the local health endpoint](http://localhost:5000/health) on the default port. A successful database ping returns `{"status":"ok","database":"connected"}`. A failed ping returns HTTP `503`.
+| Collection | Data and relationships |
+| :--- | :--- |
+| `books` | Stores catalog details, contributor identity in `addedBy`, timestamps, `totalCopies`, and `availableCopies`. |
+| `borrows` | Stores one record per active loan. Each record links `bookId` to `books._id` and includes the borrower’s identity, book title and image, `borrowDate`, and `returnDate`. |
 
-## Book and borrowing API
+A book can have several active loans from different members. Returning a copy removes the corresponding loan record and restores one available copy.
 
-Paths are relative to the [backend root](https://booknook-server-3vqy.onrender.com/). Send JSON bodies with `Content-Type: application/json`. Resource IDs are MongoDB ObjectId strings.
+## Security and Data Integrity
 
-| Method | Path | Access | Successful result |
-| --- | --- | --- | --- |
-| GET | `/books` | Public unless `mine=true` | `200` Books matching the filters, newest first |
-| GET | `/books/:id` | JWT | `200` Book details, including the contributor's name and email |
-| POST | `/books` | JWT | `201` Creates a book and returns it with a message |
-| PATCH | `/books/:id` | Book owner | `200` Updates selected fields and returns the updated book with a message |
-| DELETE | `/books/:id` | Book owner | `200` Deletes a book once all copies are back |
-| POST | `/borrows` | JWT | `201` Borrows one copy and returns the loan record with a message |
-| GET | `/borrows` | JWT | `200` The caller's active loans, newest first |
-| DELETE | `/borrows/:id` | Borrower | `200` Returns one copy and removes the loan record |
+- **Token verification** — Protected routes expect `Authorization: Bearer <token>`. JOSE uses Better Auth’s public keys to verify the EdDSA signature and checks the issuer, audience, expiration, and required identity claims.
+- **Ownership checks** — The verified JWT subject (`sub`) must match `addedBy.userId` for book edits and deletions or the loan’s `userId` for returns.
+- **Duplicate prevention** — A unique compound index on `bookId` and `userId` prevents a member from holding two active loans for the same book.
+- **Atomic stock updates** — Checkout requires positive availability. Returns cannot raise availability above the total. Each transaction commits both the loan and stock changes together or rolls both back.
+- **Inventory safeguards** — Stock edits preserve the number of copies on loan and reject conflicting changes. Deletion requires full stock and no active loans.
 
-### Search and filter books
+## Project Links
 
-Combine filters in a request such as `GET /books?category=Fiction&search=austen&limit=10`. Unknown or repeated parameters return `400`.
-
-| Parameter | Behavior |
-| --- | --- |
-| `search` | Case-insensitive literal match against title or author. Use 1–100 characters with at least one non-whitespace character and no null bytes. |
-| `category` | Exact, case-sensitive category match |
-| `limit` | Positive integer capped at 100 when supplied. Omit it to return all matches. |
-| `mine` | Set to `true` to list only books added by the authenticated caller. Omit it or use `false` for the public catalog. |
-
-### Create or update a book
-
-`POST /books` requires all six fields shown below. `PATCH /books/:id` accepts any nonempty subset.
-
-```json
-{
-  "title": "Pride and Prejudice",
-  "author": "Jane Austen",
-  "category": "Fiction",
-  "image": "https://example.org/covers/pride-and-prejudice.jpg",
-  "description": "Elizabeth Bennet reconsiders her first impressions of Mr. Darcy.",
-  "totalCopies": 3
-}
-```
-
-Text fields must be nonblank. The image must be an HTTP or HTTPS URL, and `totalCopies` must be a positive safe integer. Supported categories are `Fiction`, `Science`, `History`, `Kids`, `Islamic`, `Engineering`, `Programming`, and `Others`.
-
-The server manages IDs, ownership, timestamps, and available stock. It ignores client-supplied values for those fields.
-
-### Borrow and return a copy
-
-Send the book's `_id` in the body of `POST /borrows`.
-
-```json
-{ "bookId": "64b7a6c9d421e2309c51f812" }
-```
-
-The response includes `borrow._id` and a `returnDate` seven days after `borrowDate`. To return the copy, use the **borrow record's `_id`** in `DELETE /borrows/:id`. You can also find this ID in `GET /borrows`.
-
-## Authentication and ownership
-
-Send `Authorization: Bearer <token>` on every protected request, including owner and borrower operations. The API verifies EdDSA signatures using public keys from `${BETTER_AUTH_URL}/api/auth/jwks`. It checks the issuer, audience, and expiration and requires `exp`, `sub`, `name`, and `email`.
-
-The verified `sub` identifies the caller. Book edits and deletions require a match with `addedBy.userId`. Loan queries and returns use the borrow record's `userId`. Use `GET /auth/me` to inspect the verified ID, name, and email.
-
-Missing or invalid tokens return `401`. Ownership violations return `403`. Missing authentication configuration returns `500`, while temporary key service failures return `503`.
-
-## Transactions and inventory
-
-New books start with `availableCopies` equal to `totalCopies`. MongoDB transactions keep stock and active loans consistent across the `books` and `borrows` collections.
-
-- **Borrowing** decrements stock only when a copy is available and inserts the loan in the same transaction. A unique index on `(bookId, userId)` prevents a second active loan for the same user and book.
-- **Returning** removes the caller's loan and restores one copy without exceeding the total. If either write fails, the transaction rolls back both changes.
-- **Editing stock** preserves the number of copies on loan. The API rejects totals below that number and checks both previous counts to detect concurrent stock changes.
-- **Deleting a book** requires no active loans and matching available and total counts.
-
-Invalid input returns `400`, missing records return `404`, and inventory conflicts or duplicate loans return `409`.
+| Resource | Link |
+| :--- | :--- |
+| Live website | [BookNook on Vercel](https://booknook-client-nine-lilac.vercel.app) |
+| Client repository | [tayeba-sultana/booknook-client](https://github.com/tayeba-sultana/booknook-client) |
+| Server repository | [tayeba-sultana/booknook-server](https://github.com/tayeba-sultana/booknook-server) |
+| Live backend | [BookNook API on Render](https://booknook-server-3vqy.onrender.com/) |
