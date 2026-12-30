@@ -3,6 +3,7 @@ const cors = require("cors");
 const { connectToMongoDB, getDb, safeMessage } = require("./config/db");
 const { verifyJwt } = require("./middlewares/verifyJwt");
 const bookRoutes = require("./routes/bookRoutes");
+const borrowRoutes = require("./routes/borrowRoutes");
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -34,13 +35,14 @@ app.use(cors({
 }));
 app.use(express.json());
 // Malformed JSON fails before the request reaches the book controller.
-app.use("/books", (error, req, res, next) => {
+app.use(["/books", "/borrows"], (error, req, res, next) => {
     if (error.type === "entity.parse.failed") {
         return res.status(400).json({ message: "Invalid JSON request body" });
     }
     next(error);
 });
 app.use("/books", bookRoutes);
+app.use("/borrows", borrowRoutes);
 
 // Root route
 app.get("/", (req, res) => {
@@ -71,12 +73,16 @@ app.get("/auth/me", verifyJwt, (req, res) => {
 async function startServer() {
     try {
         await connectToMongoDB();
+        await getDb().collection("borrows").createIndex(
+            { bookId: 1, userId: 1 },
+            { unique: true }
+        );
 
         app.listen(port, () => {
             console.log(`BookNook server running on port ${port}`);
         });
     } catch (error) {
-        console.error("Failed to connect to MongoDB:", safeMessage(error));
+        console.error("Database connection or borrow index initialization failed", error.code);
         process.exit(1);
     }
 }
